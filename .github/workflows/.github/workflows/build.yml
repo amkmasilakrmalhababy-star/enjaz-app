@@ -18,28 +18,29 @@ jobs:
         with:
           channel: 'stable'
           
-      # الخدعة الذكية: بناء المشروع داخل مجلد فرعي نظيف لتجنب مشاكل اسم المستودع نهائياً
+      # بناء المشروع وتطهير ملف الإعدادات من أي أسماء غير متوافقة
       - name: Build Flutter Project Cleanly
         run: |
-          # 1. إنشاء مشروع فلاتر جديد ونظيف تماماً في مجلد فرعي باسم مدعوم
+          # 1. إنشاء مشروع فلاتر نظيف بالاسم القياسي الصحيح
           flutter create temp_app --platforms=android --project-name=enjaz_app
           
-          # 2. إذا كنت قد أنشأت ملف الكود lib/main.dart في مستودعك، سيتم نقله تلقائياً للمشروع الجديد
+          # 2. نسخ كود الـ Dart الرئيسي إن وجد في المستودع
           if [ -f "lib/main.dart" ]; then
             cp lib/main.dart temp_app/lib/main.dart
           fi
           
-          # 3. إذا كنت قد أنشأت ملف الإعدادات pubspec.yaml في مستودعك، سيتم نقله أيضاً
+          # 3. نسخ ملف الـ pubspec وتعديل الاسم داخله برمجياً فوراً لمنع خطأ 64
           if [ -f "pubspec.yaml" ]; then
             cp pubspec.yaml temp_app/pubspec.yaml
+            sed -i 's/^name:.*/name: enjaz_app/' temp_app/pubspec.yaml
           fi
           
-          # 4. الدخول إلى المجلد الجديد النظيف وبدء البناء
+          # 4. تجميع التطبيق داخل البيئة المعقمة
           cd temp_app
           flutter pub get
           flutter build apk --release
 
-      # 5. رفع ملف الـ APK المستخرج من المجلد الفرعي الجديد
+      # 5. رفع ملف الـ APK النهائي
       - name: Upload APK Result
         uses: actions/upload-artifact@v4
         with:
