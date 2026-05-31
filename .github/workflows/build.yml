@@ -1,137 +1,48 @@
-name: Build APK
-on: [push, workflow_dispatch]
+name: Flutter Auto Build APK
+on: [push]
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
-          flutter-version: '3.22.0'
-      - name: Create Flutter project
-        run: flutter create. --project-name enjaz_app --org com.enjaz.app
-      - name: Write app files
+          distribution: 'zulu'
+          java-version: '17'
+          
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          
+      # بناء المشروع وتطهير ملف الإعدادات من أي أسماء غير متوافقة
+      - name: Build Flutter Project Cleanly
         run: |
-          mkdir -p lib/models
-          cat > pubspec.yaml << 'EOF'
-          name: enjaz_app
-          description: تطبيق إنجاز - إدارة المهام اليومية
-          publish_to: 'none'
-          version: 1.0.0+1
-          environment:
-            sdk: '>=3.3.0 <4.0.0'
-          dependencies:
-            flutter:
-              sdk: flutter
-            flutter_localizations:
-              sdk: flutter
-            hive: ^2.2.3
-            hive_flutter: ^1.1.0
-            flutter_riverpod: ^2.5.1
-            intl: ^0.19.0
-            flutter_local_notifications: ^17.1.2
-            uuid: ^4.4.0
-          dev_dependencies:
-            flutter_test:
-              sdk: flutter
-            hive_generator: ^2.0.1
-            build_runner: ^2.4.8
-          flutter:
-            uses-material-design: true
-          EOF
-          cat > lib/models/task.dart << 'EOF'
-          import 'package:hive/hive.dart';
-          part 'task.g.dart';
-          @HiveType(typeId: 0)
-          class Task extends HiveObject {
-            @HiveField(0) String id;
-            @HiveField(1) String title;
-            @HiveField(2) bool completed;
-            @HiveField(3) DateTime createdAt;
-            @HiveField(4) DateTime? dueDate;
-            @HiveField(5) DateTime? completedAt;
-            @HiveField(6) int priority;
-            @HiveField(7) int points;
-            Task({required this.id, required this.title, this.completed = false, required this.createdAt, this.dueDate, this.completedAt, this.priority = 0, this.points = 10});
-          }
-          EOF
-          cat > lib/main.dart << 'EOF'
-          import 'package:flutter/material.dart';
-          import 'package:flutter_riverpod/flutter_riverpod.dart';
-          import 'package:hive_flutter/hive_flutter.dart';
-          import 'package:uuid/uuid.dart';
-          import 'models/task.dart';
+          # 1. إنشاء مشروع فلاتر نظيف بالاسم القياسي الصحيح
+          flutter create temp_app --platforms=android --project-name=enjaz_app
+          
+          # 2. نسخ كود الـ Dart الرئيسي إن وجد في المستودع
+          if [ -f "lib/main.dart" ]; then
+            cp lib/main.dart temp_app/lib/main.dart
+          fi
+          
+          # 3. نسخ ملف الـ pubspec وتعديل الاسم داخله برمجياً فوراً لمنع خطأ 64
+          if [ -f "pubspec.yaml" ]; then
+            cp pubspec.yaml temp_app/pubspec.yaml
+            sed -i 's/^name:.*/name: enjaz_app/' temp_app/pubspec.yaml
+          fi
+          
+          # 4. تجميع التطبيق داخل البيئة المعقمة
+          cd temp_app
+          flutter pub get
+          flutter build apk --release
 
-          void main() async {
-            WidgetsFlutterBinding.ensureInitialized();
-            await Hive.initFlutter();
-            Hive.registerAdapter(TaskAdapter());
-            await Hive.openBox<Task>('tasks');
-            runApp(ProviderScope(child: EnjazApp()));
-          }
-
-          final tasksProvider = StateNotifierProvider<TaskNotifier, List<Task>>((ref) => TaskNotifier());
-
-          class TaskNotifier extends StateNotifier<List<Task>> {
-            TaskNotifier() : super([]) { load(); }
-            final box = Hive.box<Task>('tasks');
-            void load() => state = box.values.toList();
-            void add(String title) {
-              final task = Task(id: const Uuid().v4(), title: title, createdAt: DateTime.now());
-              box.put(task.id, task);
-              load();
-            }
-            void toggle(Task task) {
-              task.completed =!task.completed;
-              task.completedAt = task.completed? DateTime.now() : null;
-              task.save();
-              load();
-            }
-            void remove(Task task) { task.delete(); load(); }
-          }
-
-          class EnjazApp extends StatelessWidget {
-            @override
-            Widget build(BuildContext context) {
-              return MaterialApp(
-                title: 'إنجاز',
-                debugShowCheckedModeBanner: false,
-                theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.teal),
-                home: HomePage(),
-              );
-            }
-          }
-
-          class HomePage extends ConsumerWidget {
-            final controller = TextEditingController();
-            @override
-            Widget build(BuildContext context, WidgetRef ref) {
-              final tasks = ref.watch(tasksProvider);
-              return Scaffold(
-                appBar: AppBar(title: const Text('إنجاز - مهامي'), centerTitle: true),
-                body: Column(children: [
-                  Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-                    Expanded(child: TextField(controller: controller, decoration: const InputDecoration(hintText: 'مهمة جديدة...', border: OutlineInputBorder()))),
-                    const SizedBox(width: 8),
-                    FilledButton(onPressed: () { if (controller.text.trim().isNotEmpty) { ref.read(tasksProvider.notifier).add(controller.text.trim()); controller.clear(); } }, child: const Text('إضافة'))
-                  ])),
-                  Expanded(child: ListView.builder(itemCount: tasks.length, itemBuilder: (c,i) {
-                    final t = tasks[i];
-                    return ListTile(
-                      leading: Checkbox(value: t.completed, onChanged: (_) => ref.read(tasksProvider.notifier).toggle(t)),
-                      title: Text(t.title, style: TextStyle(decoration: t.completed? TextDecoration.lineThrough : null)),
-                      trailing: IconButton(icon: const Icon(Icons.delete), onPressed: () => ref.read(tasksProvider.notifier).remove(t)),
-                    );
-                  }))
-                ]),
-              );
-            }
-          }
-          EOF
-      - run: flutter pub get
-      - run: flutter pub run build_runner build --delete-conflicting-outputs
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+      # 5. رفع ملف الـ APK النهائي
+      - name: Upload APK Result
+        uses: actions/upload-artifact@v4
         with:
-          name: enjaz-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Enjaz-App
+          path: temp_app/build/app/outputs/flutter-apk/app-release.apk
