@@ -1,17 +1,47 @@
-name: Build APK
+name: Flutter Auto Build APK
 on: [push]
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
-          flutter-version: '3.22.0'
-      - run: flutter pub get
-      - run: flutter pub run build_runner build --delete-conflicting-outputs
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+          distribution: 'zulu'
+          java-version: '17'
+          
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
-          name: enjaz-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          channel: 'stable'
+          
+      # الخدعة الذكية: بناء المشروع داخل مجلد فرعي نظيف لتجنب مشاكل اسم المستودع نهائياً
+      - name: Build Flutter Project Cleanly
+        run: |
+          # 1. إنشاء مشروع فلاتر جديد ونظيف تماماً في مجلد فرعي باسم مدعوم
+          flutter create temp_app --platforms=android --project-name=enjaz_app
+          
+          # 2. إذا كنت قد أنشأت ملف الكود lib/main.dart في مستودعك، سيتم نقله تلقائياً للمشروع الجديد
+          if [ -f "lib/main.dart" ]; then
+            cp lib/main.dart temp_app/lib/main.dart
+          fi
+          
+          # 3. إذا كنت قد أنشأت ملف الإعدادات pubspec.yaml في مستودعك، سيتم نقله أيضاً
+          if [ -f "pubspec.yaml" ]; then
+            cp pubspec.yaml temp_app/pubspec.yaml
+          fi
+          
+          # 4. الدخول إلى المجلد الجديد النظيف وبدء البناء
+          cd temp_app
+          flutter pub get
+          flutter build apk --release
+
+      # 5. رفع ملف الـ APK المستخرج من المجلد الفرعي الجديد
+      - name: Upload APK Result
+        uses: actions/upload-artifact@v4
+        with:
+          name: Enjaz-App
+          path: temp_app/build/app/outputs/flutter-apk/app-release.apk
